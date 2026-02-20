@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora Fermi RICE - V8 (Reordenação)</title>
+    <style>
+        :root {
+            --bg-color: #f7f7f5;
+            --card-bg: #ffffff;
+            --primary: #2d3436;
+            --accent: #0984e3;
+            --border: #dfe6e9;
+            --text: #37352f;
+            --done-color: #b2bec3;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            margin: 0;
+            padding: 30px;
+            line-height: 1.5;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { font-size: 1.8rem; margin-bottom: 5px; margin-top: 0; }
+        
+        /* Cards */
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+
+        /* Botões */
+        button {
+            padding: 8px 16px;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 0.9rem;
+            transition: 0.2s;
+        }
+        button:hover { opacity: 0.9; }
+        button.secondary { background-color: #e1e1e1; color: #37352f; }
+        button.danger { background-color: #fff0f0; color: #d63031; border: 1px solid #fab1a0; }
+        button.notion { background-color: #e3f2fd; color: #0984e3; border: 1px solid #0984e3; }
+        button.backup { background-color: #6c5ce7; color: white; }
+
+        /* Botões pequenos da tabela */
+        .btn-sm {
+            padding: 2px 6px;
+            font-size: 0.8rem;
+            margin-left: 2px;
+            background-color: transparent;
+            color: #636e72;
+            border: 1px solid #dfe6e9;
+        }
+        .btn-sm:hover { background-color: #f1f2f6; color: black; }
+
+        /* Área de Importação */
+        #importPanel {
+            display: none;
+            background-color: #f0f8ff;
+            border: 1px solid #b3e5fc;
+        }
+        textarea { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 4px; font-family: monospace; box-sizing: border-box; }
+        #importText { height: 120px; }
+
+        /* Tabela */
+        table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+        th { text-align: left; padding: 10px; color: #787774; font-weight: 600; border-bottom: 2px solid var(--border); }
+        td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        
+        select.table-select {
+            width: 100%; padding: 4px; border: 1px solid transparent;
+            background: transparent; cursor: pointer; border-radius: 3px; font-family: inherit; 
+        }
+        select.table-select:hover { background: #f0f0f0; }
+        select.table-select:focus { background: white; border: 1px solid var(--accent); outline: none; }
+
+        .score-cell { font-weight: bold; color: var(--accent); font-size: 1.1rem; text-align: center;}
+        
+        .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap:10px; }
+        
+        /* Config Panel */
+        details summary { cursor: pointer; color: #787774; font-weight: bold; margin-bottom: 10px; }
+        .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .config-item label { display: block; font-size: 0.8rem; font-weight: bold; margin-bottom: 5px; }
+        .config-item textarea { height: 60px; }
+
+        /* Checkbox e Done */
+        tr.row-done { background-color: #f9f9f9; color: var(--done-color); transition: all 0.3s ease; }
+        tr.row-done input[type="text"] { color: var(--done-color); text-decoration: line-through; }
+        tr.row-done select { color: var(--done-color); }
+        tr.row-done .score-cell { color: var(--done-color); }
+        input[type="checkbox"] { transform: scale(1.5); cursor: pointer; accent-color: var(--primary); }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+        <div>
+            <h1>Priorização RICE (Fermi)</h1>
+            <span style="color:#787774; font-size:0.9rem;">V8 - Com Reordenação Manual</span>
+        </div>
+        <div style="display:flex; gap:10px;">
+            <input type="file" id="fileInput" style="display:none" onchange="restoreBackup(this)">
+            <button class="secondary" onclick="document.getElementById('fileInput').click()">📂 Restaurar</button>
+            <button class="backup" onclick="downloadBackup()">💾 Snapshot</button>
+        </div>
+    </div>
+
+    <div class="card" id="importPanel">
+        <h3 style="margin-top:0">Importação em Massa do Notion</h3>
+        <textarea id="importText" placeholder="Cole a lista de tarefas aqui..."></textarea>
+        <div style="margin-top:10px;">
+            <button onclick="processImport()">Processar</button>
+            <button class="secondary" onclick="toggleImport()">Cancelar</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <details>
+            <summary>⚙️ Configurar Valores (Regras do RICE)</summary>
+            <p style="font-size:0.8rem; color:red; margin-top:0;">*Use números puros aqui (ex: 10000).</p>
+            <div class="config-grid">
+                <div class="config-item"><label>Alcance (Reach)</label><textarea id="cfgReach">100, 1000, 10000, 100000</textarea></div>
+                <div class="config-item"><label>Impacto (Impact)</label><textarea id="cfgImpact">Mínimo ($100):100, Baixo ($1k):1000, Médio ($10k):10000, Alto ($100k):100000</textarea></div>
+                <div class="config-item"><label>Confiança (Confidence)</label><textarea id="cfgConf">Baixa (20%):0.2, Média (50%):0.5, Alta (80%):0.8</textarea></div>
+                <div class="config-item"><label>Esforço (Effort)</label><textarea id="cfgEffort">2 Horas:1, 2 Dias:10, 2 Semanas:50, 2 Meses:250</textarea></div>
+            </div>
+            <div style="margin-top:10px; text-align:right;">
+                <button class="secondary" onclick="saveConfig()">Salvar Configurações</button>
+            </div>
+        </details>
+    </div>
+
+    <div class="toolbar">
+        <div>
+            <button class="secondary" onclick="sortActivities('desc')">Ordenar Maior Nota</button>
+            <button class="secondary" onclick="sortActivities('asc')">Ordenar Menor Nota</button>
+        </div>
+        <div>
+            <button onclick="toggleImport()" class="secondary">⬇ Importar</button>
+            <button class="notion" onclick="copyToNotion()">📋 Copiar (Markdown)</button>
+            <button class="danger" onclick="clearAll()" style="margin-left:10px;">Limpar</button>
+        </div>
+    </div>
+
+    <div class="card" style="padding:0; overflow-x:auto;">
+        <table id="riceTable">
+            <thead>
+                <tr>
+                    <th style="width: 4%; text-align:center;">✔</th>
+                    <th style="width: 28%">Atividade</th>
+                    <th style="width: 13%">Alcance</th>
+                    <th style="width: 13%">Impacto</th>
+                    <th style="width: 13%">Confiança</th>
+                    <th style="width: 13%">Esforço</th>
+                    <th style="width: 5%; text-align:center;">Score</th>
+                    <th style="width: 11%; text-align:right;">Ações</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                </tbody>
+        </table>
+        
+        <div style="padding:10px; background:#f9f9f9; border-top:1px solid var(--border); display:flex; gap:10px;">
+            <input type="text" id="quickAddName" placeholder="+ Nova tarefa..." style="flex:1; padding:8px; border:1px solid var(--border); border-radius:4px;" onkeypress="if(event.key==='Enter') quickAdd()">
+            <button onclick="quickAdd()">Adicionar</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- ESTADO INICIAL ---
+    const defaultConfig = {
+        reach: [100, 1000, 10000, 100000],
+        impact: [
+            { label: "Mínimo ($100)", val: 100 }, { label: "Baixo ($1k)", val: 1000 },
+            { label: "Médio ($10k)", val: 10000 }, { label: "Alto ($100k)", val: 100000 }
+        ],
+        confidence: [
+            { label: "Baixa (20%)", val: 0.2 }, { label: "Média (50%)", val: 0.5 }, { label: "Alta (80%)", val: 0.8 }
+        ],
+        effort: [
+            { label: "2 Horas", val: 1 }, { label: "2 Dias", val: 10 },
+            { label: "2 Semanas", val: 50 }, { label: "2 Meses", val: 250 }
+        ]
+    };
+
+    let config = JSON.parse(localStorage.getItem('rice_v2_config')) || defaultConfig;
+    let activities = JSON.parse(localStorage.getItem('rice_v2_activities')) || [];
+
+    function init() {
+        populateConfigInputs();
+        renderTable();
+    }
+
+    // --- REORDENAÇÃO MANUAL (NOVO) ---
+    function moveActivity(index, direction) {
+        // Impede mover o primeiro pra cima ou o último pra baixo
+        if (direction === -1 && index === 0) return;
+        if (direction === 1 && index === activities.length - 1) return;
+
+        // Troca de posição no array
+        const temp = activities[index];
+        activities[index] = activities[index + direction];
+        activities[index + direction] = temp;
+        
+        saveAndRender();
+    }
+
+    // --- BACKUP ---
+    function downloadBackup() {
+        const data = { version: "V8", date: new Date().toLocaleString('pt-BR'), config, activities };
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data, null, 2));
+        const a = document.createElement('a');
+        a.href = dataStr;
+        a.download = "rice_backup_" + new Date().toISOString().slice(0,10) + ".json";
+        document.body.appendChild(a); a.click(); a.remove();
+    }
+
+    function restoreBackup(input) {
+        const file = input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const json = JSON.parse(e.target.result);
+                if (json.activities && json.config) {
+                    if(confirm(`Restaurar backup de ${json.date}?`)) {
+                        config = json.config; activities = json.activities;
+                        saveConfig(true); saveAndRender(); populateConfigInputs();
+                        alert("Restaurado!");
+                    }
+                } else { alert("Arquivo inválido."); }
+            } catch (err) { alert("Erro ao ler arquivo."); }
+            input.value = ''; 
+        };
+        reader.readAsText(file);
+    }
+
+    // --- LÓGICA ---
+    function toggleImport() {
+        const p = document.getElementById('importPanel');
+        p.style.display = (p.style.display === 'none' || p.style.display === '') ? 'block' : 'none';
+    }
+
+    function processImport() {
+        const text = document.getElementById('importText').value;
+        if (!text.trim()) return alert("Cole texto primeiro.");
+        const lines = text.split('\n');
+        
+        const defR = config.reach[0];
+        const defI = config.impact[0].val;
+        const defC = config.confidence[0].val;
+        const eIdx = config.effort.length > 2 ? 2 : 0; 
+        const defE = config.effort[eIdx].val; 
+
+        let count = 0;
+        lines.forEach(line => {
+            if (line.trim()) {
+                activities.push({
+                    id: Date.now() + Math.random(), name: line.trim(),
+                    r: defR, i: defI, c: defC, e: defE,
+                    score: calculateScore(defR, defI, defC, defE), done: false
+                });
+                count++;
+            }
+        });
+        saveAndRender();
+        document.getElementById('importText').value = '';
+        toggleImport();
+        alert(`${count} importados!`);
+    }
+
+    function calculateScore(r, i, c, e) {
+        return e === 0 ? 0 : Math.round((r * i * c) / e);
+    }
+
+    function quickAdd() {
+        const name = document.getElementById('quickAddName').value;
+        if (!name) return;
+        
+        const defR = config.reach[0];
+        const defI = config.impact[0].val;
+        const defC = config.confidence.length > 1 ? config.confidence[1].val : 0.5;
+        const defE = config.effort.length > 1 ? config.effort[1].val : 1;
+
+        activities.push({
+            id: Date.now(), name, r: defR, i: defI, c: defC, e: defE,
+            score: calculateScore(defR, defI, defC, defE), done: false
+        });
+        document.getElementById('quickAddName').value = '';
+        saveAndRender();
+    }
+
+    function updateActivity(id, field, value) {
+        const act = activities.find(a => a.id === id);
+        if (act) {
+            if (field === 'name') act.name = value;
+            else if (field === 'done') act.done = value; 
+            else act[field] = parseFloat(value);
+            act.score = calculateScore(act.r, act.i, act.c, act.e);
+            saveAndRender();
+        }
+    }
+
+    function deleteActivity(id) {
+        if(confirm('Excluir?')) {
+            activities = activities.filter(a => a.id !== id);
+            saveAndRender();
+        }
+    }
+
+    function sortActivities(order) {
+        activities.sort((a, b) => order === 'desc' ? b.score - a.score : a.score - b.score);
+        saveAndRender();
+    }
+
+    function clearAll() {
+        if(confirm("Apagar tudo?")) { activities = []; saveAndRender(); }
+    }
+
+    function saveAndRender() {
+        localStorage.setItem('rice_v2_activities', JSON.stringify(activities));
+        renderTable();
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+
+        if (activities.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:20px; color:#999;">Lista vazia.</td></tr>';
+            return;
+        }
+
+        activities.forEach((act, index) => {
+            const tr = document.createElement('tr');
+            if(act.done) tr.classList.add('row-done'); 
+
+            const reachOpts = config.reach.map(v => `<option value="${v}" ${act.r === v ? 'selected' : ''}>${v.toLocaleString('pt-BR')}</option>`).join('');
+            const impactOpts = config.impact.map(v => `<option value="${v.val}" ${act.i === v.val ? 'selected' : ''}>${v.label}</option>`).join('');
+            const confOpts = config.confidence.map(v => `<option value="${v.val}" ${act.c === v.val ? 'selected' : ''}>${v.label}</option>`).join('');
+            const effortOpts = config.effort.map(v => `<option value="${v.val}" ${act.e === v.val ? 'selected' : ''}>${v.label}</option>`).join('');
+            
+            // Botões de Seta adicionados na última coluna
+            tr.innerHTML = `
+                <td style="text-align:center;"><input type="checkbox" ${act.done ? 'checked' : ''} onclick="updateActivity(${act.id}, 'done', this.checked)"></td>
+                <td><input value="${act.name}" onchange="updateActivity(${act.id}, 'name', this.value)" style="width:100%; border:none; background:transparent; font-size:0.95rem;"></td>
+                <td><select class="table-select" onchange="updateActivity(${act.id}, 'r', this.value)">${reachOpts}</select></td>
+                <td><select class="table-select" onchange="updateActivity(${act.id}, 'i', this.value)">${impactOpts}</select></td>
+                <td><select class="table-select" onchange="updateActivity(${act.id}, 'c', this.value)">${confOpts}</select></td>
+                <td><select class="table-select" onchange="updateActivity(${act.id}, 'e', this.value)">${effortOpts}</select></td>
+                <td class="score-cell">${act.score.toLocaleString('pt-BR')}</td>
+                <td style="text-align:right; white-space:nowrap;">
+                    <button class="btn-sm" onclick="moveActivity(${index}, -1)" title="Subir">⬆</button>
+                    <button class="btn-sm" onclick="moveActivity(${index}, 1)" title="Descer">⬇</button>
+                    <button class="btn-sm" style="color:red; border-color:#fab1a0;" onclick="deleteActivity(${act.id})" title="Excluir">×</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function populateConfigInputs() {
+        document.getElementById('cfgReach').value = config.reach.join(', ');
+        document.getElementById('cfgImpact').value = config.impact.map(i => `${i.label}:${i.val}`).join(', ');
+        document.getElementById('cfgConf').value = config.confidence.map(i => `${i.label}:${i.val}`).join(', ');
+        document.getElementById('cfgEffort').value = config.effort.map(i => `${i.label}:${i.val}`).join(', ');
+    }
+    
+    function parseConfigString(str, type) {
+        if (type === 'simple') return str.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+        return str.split(',').map(s => {
+            const [label, val] = s.split(':');
+            return { label: label.trim(), val: parseFloat(val) };
+        });
+    }
+
+    function saveConfig(silent = false) {
+        try {
+            config.reach = parseConfigString(document.getElementById('cfgReach').value, 'simple');
+            config.impact = parseConfigString(document.getElementById('cfgImpact').value, 'obj');
+            config.confidence = parseConfigString(document.getElementById('cfgConf').value, 'obj');
+            config.effort = parseConfigString(document.getElementById('cfgEffort').value, 'obj');
+            localStorage.setItem('rice_v2_config', JSON.stringify(config));
+            if(!silent) { alert('Config atualizada!'); renderTable(); }
+        } catch (e) { alert('Erro na config.'); }
+    }
+
+    function copyToNotion() {
+        if (activities.length === 0) return alert('Vazio.');
+        let text = "| Status | Atividade | Score | Alcance | Impacto | Confiança | Esforço |\n|:---:|---|:---:|---|---|---|---|\n";
+        const getLab = (val, list) => { const f = list.find(x => x.val === val); return f ? f.label : val; };
+        
+        activities.forEach(a => {
+            const icon = a.done ? "✅" : "⬜";
+            text += `| ${icon} | ${a.name} | **${a.score.toLocaleString('pt-BR')}** | ${a.r.toLocaleString('pt-BR')} | ${getLab(a.i, config.impact)} | ${getLab(a.c, config.confidence)} | ${getLab(a.e, config.effort)} |\n`;
+        });
+        navigator.clipboard.writeText(text).then(() => alert('Copiado (Markdown)!')).catch(err => alert('Erro copy.'));
+    }
+
+    init();
+</script>
+
+</body>
+</html>
